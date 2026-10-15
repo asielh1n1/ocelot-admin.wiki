@@ -1,4 +1,4 @@
-- [Getting Started](Getting-Started)
+- [Getting Started](Home)
 - [Configuration](Configuration)
 - **Routing**
     - [Routes](Routes)
