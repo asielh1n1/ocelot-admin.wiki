@@ -1,3 +1,3 @@
-- [Inicio](Inicio)
-- [Guía de instalación](Guía-de-instalación)
+- [Getting Started](Getting-Started)
+- [Configuration](Configuration)
 - [Preguntas frecuentes](Preguntas-frecuentes)
