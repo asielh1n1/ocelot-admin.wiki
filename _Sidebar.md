@@ -2,3 +2,10 @@
 - [Configuration](Configuration)
 - **Routing**
     - [Routes](Routes)
+    - [Swagger](Swagger)
+    - [Aggregation](Aggregation)
+- [Authentication](Authentication)
+- [Admin Panel](Admin-Panel)
+- [CLI User Management](CLI-User-Management)
+- [Plugins](Plugins)
+- [Docker](Docker)
