@@ -129,6 +129,5 @@ AppSetting__AdminApi__AppName=My Production Gateway
 ConnectionStrings__DefaultConnection="Data Source=/data/identity.db"
 ```
 
-:::tip
-For production, use environment variables or a secret manager for sensitive values like certificate passwords.
-:::
+> [!WARNING]
+> For production, use environment variables or a secret manager for sensitive values like certificate passwords.
