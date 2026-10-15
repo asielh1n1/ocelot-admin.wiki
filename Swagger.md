@@ -71,6 +71,6 @@ Add multiple entries to expose several services:
 }
 ```
 
-:::note
-If no `SwaggerEndPoints` are configured (empty array), the Swagger UI is automatically disabled.
-:::
+> [!WARNING]
+> If no `SwaggerEndPoints` are configured (empty array), the Swagger UI is automatically disabled.
+
