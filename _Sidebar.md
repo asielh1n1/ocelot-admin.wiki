@@ -1,0 +1,3 @@
+- [Inicio](Inicio)
+- [Guía de instalación](Guía-de-instalación)
+- [Preguntas frecuentes](Preguntas-frecuentes)
