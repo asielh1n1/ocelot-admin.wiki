@@ -1,3 +1,4 @@
 - [Getting Started](Getting-Started)
 - [Configuration](Configuration)
-- [Preguntas frecuentes](Preguntas-frecuentes)
+- **Routing**
+    - [Routes](Routes)
