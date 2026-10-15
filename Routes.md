@@ -241,5 +241,5 @@ Enable per-route request tracing:
 
 When enabled, the gateway sends request details (URL, method, headers, body) to the configured trace endpoint.
 
-[!WARNING]
-Sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) are automatically stripped from trace payloads.
+> [!WARNING]
+> Sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) are automatically stripped from trace payloads.
