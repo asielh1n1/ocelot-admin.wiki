@@ -43,12 +43,11 @@ The simplest setup -- tokens are signed and verified with a shared secret:
 }
 ```
 
-:::warning
-Never store `SecretKey` in plain text in production. Use environment variables:
-```bash
-AppSetting__AuthenticationProviders__0__SecretKey=your-production-secret
-```
-:::
+> [!WARNING]
+> Never store `SecretKey` in plain text in production. Use environment variables:
+> ```bash
+> AppSetting__AuthenticationProviders__0__SecretKey=your-production-secret
+> ```
 
 ## JWT with Certificate File (RSA)
 
