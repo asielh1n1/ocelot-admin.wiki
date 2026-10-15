@@ -177,8 +177,8 @@ sudo systemctl start ocelot-admin
 
 ## Next Steps
 
-- [Configuration](/docs/configuration) -- Customize `appsettings.json`
-- [Routes](/docs/routes) -- Learn about routing options
-- [Authentication](/docs/authentication) -- Set up JWT, OIDC, or certificate-based auth
-- [Admin Panel](/docs/admin-panel) -- Explore the visual management interface
+- [Configuration](Configuration) -- Customize `appsettings.json`
+- [Routes](Routes) -- Learn about routing options
+- [Authentication](Authentication) -- Set up JWT, OIDC, or certificate-based auth
+- [Admin Panel](Admin-Panel) -- Explore the visual management interface
 - [Docker](/docs/docker) -- Deploy with Docker
