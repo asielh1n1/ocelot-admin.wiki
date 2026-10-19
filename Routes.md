@@ -47,9 +47,8 @@ Match all incoming traffic with a wildcard:
 }
 ```
 
-:::note
-Catch-all routes have the lowest priority (0). Other routes will match first.
-:::
+> [!NOTE]
+> Catch-all routes have the lowest priority (0). Other routes will match first.
 
 ## Priority
 
