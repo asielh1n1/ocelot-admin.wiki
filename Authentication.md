@@ -82,9 +82,8 @@ Load the certificate from the Windows certificate store by thumbprint:
 }
 ```
 
-:::note
-The application must have permission to access the certificate in the `LocalMachine\My` store.
-:::
+> [!NOTE]
+> The application must have permission to access the certificate in the `LocalMachine\My` store.
 
 ## JWT with JWKS (Remote Public Keys)
 
