@@ -68,17 +68,22 @@ Configure allowed origins. Leave empty to allow all origins:
 
 | Field | Description |
 |---|---|
+| `SigningKey` | The admin panel authenticates with a JWT issued by the backend
 | `Enable` | Enable/disable the admin API and panel |
 | `AppName` | Display name shown in the admin panel |
 | `PrimaryColor` | Theme color for the admin panel UI |
 | `LogoUrl` | Custom logo URL for the admin panel |
 
-> [!CAUTION ] Enterprise License Required
-> The branding fields (`AppName`, `PrimaryColor`, and `LogoUrl`) are only applied when an **Enterprise license** is active. On the **Community edition**, > the admin panel always displays the default branding regardless of the values configured here.
-
 > [!NOTE]
-> Admin authentication is handled internally with an auto-generated secret key that exists only in memory. No authentication configuration is needed in 
-> `appsettings.json`.
+> The admin panel authenticates with a JWT issued by the backend. The signing key is
+> taken from `AppSetting:AdminApi:SigningKey`. There are only two possible cases:
+
+> 1. **`SigningKey` is set** → that key is used to sign and validate admin tokens. Required
+>    for multi-instance deployments.
+> 2. **`SigningKey` is empty** → a cryptographically random 512-bit key is generated at
+>    startup (in memory only). This is the default and is fine for a single instance, but
+>    the key is per-process: sessions are invalidated on restart and tokens are not shared
+>    with other instances.
 
 ### Database Connection
 
