@@ -58,9 +58,8 @@ namespace MyPlugin
 | `Name` | `string` | Display name shown in the admin panel dropdown |
 | `IsGlobal` | `bool` | `true` = applied to all routes automatically, `false` = assigned per route |
 
-:::warning
-Both `Name` and `IsGlobal` properties are required. Classes that don't implement them will be ignored by the plugin loader.
-:::
+> [!WARNING]
+>Both `Name` and `IsGlobal` properties are required. Classes that don't implement them will be ignored by the plugin loader.
 
 ## Building and Installing
 
