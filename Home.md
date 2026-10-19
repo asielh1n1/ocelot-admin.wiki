@@ -47,9 +47,8 @@ cd OcelotAdmin
 dotnet ApiGateway.dll
 ```
 
-:::tip
-To run as a background service on Linux, see [Running as a systemd service](#running-as-a-systemd-service) below.
-:::
+> [!TIP]
+>To run as a background service on Linux, see [Running as a systemd service](#running-as-a-systemd-service) below.
 
 </TabItem>
 <TabItem value="macos" label="macOS">
@@ -59,9 +58,9 @@ cd OcelotAdmin
 dotnet ApiGateway.dll
 ```
 
-:::note
-On macOS you may need to allow the app in **System Settings > Privacy & Security** the first time you run it.
-:::
+> [!NOTE]
+> On macOS you may need to allow the app in **System Settings > Privacy & Security** the first time you run it.
+
 
 </TabItem>
 </Tabs>
