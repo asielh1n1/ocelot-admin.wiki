@@ -98,8 +98,3 @@ Global plugins (`IsGlobal = true`) are applied to all routes automatically and d
 
 The admin panel automatically discovers all loaded plugins and shows them in the delegating handlers dropdown when editing routes.
 
-## Built-in Handlers
-
-| Handler | Description |
-|---|---|
-| `Tracing` | Sends request details to a configured tracing endpoint |
