@@ -20,9 +20,8 @@ On first launch (when no users exist in the database), the panel shows a registr
 
 You'll be automatically logged in after registration.
 
-:::note
-Registration is only available once. After the first user is created, the registration endpoint is disabled.
-:::
+> [!NOTE]
+> Registration is only available once. After the first user is created, the registration endpoint is disabled.
 
 ### Password Requirements
 
@@ -132,6 +131,7 @@ Customize the admin panel appearance in `appsettings.json`:
 ```json
 {
   "AdminApi": {
+    "SigningKey": "The symmetric key used to sign and validate the JWTs issued by the admin panel"
     "AppName": "My Company Gateway",
     "PrimaryColor": "#6200ea",
     "LogoUrl": "https://example.com/logo.png"
