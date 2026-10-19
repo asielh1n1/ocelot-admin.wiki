@@ -50,9 +50,8 @@ Configure allowed origins. Leave empty to allow all origins:
 }
 ```
 
-:::warning
-For production, always specify allowed origins explicitly. An empty array allows all origins.
-:::
+> [!WARNING]
+> For production, always specify allowed origins explicitly. An empty array allows all origins.
 
 ### Admin API
 
@@ -74,15 +73,12 @@ For production, always specify allowed origins explicitly. An empty array allows
 | `PrimaryColor` | Theme color for the admin panel UI |
 | `LogoUrl` | Custom logo URL for the admin panel |
 
-:::caution Enterprise License Required
-The branding fields (`AppName`, `PrimaryColor`, and `LogoUrl`) are only applied when an **Enterprise license** is active. On the **Community edition**, the admin panel always displays the default branding regardless of the values configured here.
+> [!CAUTION ] Enterprise License Required
+> The branding fields (`AppName`, `PrimaryColor`, and `LogoUrl`) are only applied when an **Enterprise license** is active. On the **Community edition**, > the admin panel always displays the default branding regardless of the values configured here.
 
-See the [Contact](/contact) page if you need support or have any questions.
-:::
-
-:::note
-Admin authentication is handled internally with an auto-generated secret key that exists only in memory. No authentication configuration is needed in `appsettings.json`.
-:::
+> [!NOTE]
+> Admin authentication is handled internally with an auto-generated secret key that exists only in memory. No authentication configuration is needed in 
+> `appsettings.json`.
 
 ### Database Connection
 
