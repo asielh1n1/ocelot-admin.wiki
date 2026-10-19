@@ -69,7 +69,7 @@ Configure allowed origins. Leave empty to allow all origins:
 
 | Field | Description |
 |---|---|
-| `SigningKey` | The admin panel authenticates with a JWT issued by the backend
+| `SigningKey` | The symmetric key used to sign and validate the JWTs issued by the admin panel
 | `Enable` | Enable/disable the admin API and panel |
 | `AppName` | Display name shown in the admin panel |
 | `PrimaryColor` | Theme color for the admin panel UI |
