@@ -58,6 +58,7 @@ Configure allowed origins. Leave empty to allow all origins:
 ```json
 {
   "AdminApi": {
+    "SigningKey": "",
     "Enable": true,
     "AppName": "My Gateway",
     "PrimaryColor": "#03a9f4",
@@ -77,7 +78,6 @@ Configure allowed origins. Leave empty to allow all origins:
 > [!NOTE]
 > The admin panel authenticates with a JWT issued by the backend. The signing key is
 > taken from `AppSetting:AdminApi:SigningKey`. There are only two possible cases:
-
 > 1. **`SigningKey` is set** → that key is used to sign and validate admin tokens. Required
 >    for multi-instance deployments.
 > 2. **`SigningKey` is empty** → a cryptographically random 512-bit key is generated at
