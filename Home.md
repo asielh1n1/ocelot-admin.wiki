@@ -24,7 +24,7 @@ Microsoft.AspNetCore.App 10.0.x [...]
 
 ### Option 1: Portable ZIP (Windows, Linux, macOS)
 
-1. Download `OcelotAdmin.zip` from the [Download page](/download)
+1. Download `OcelotAdmin.zip` from the [Download page](https://github.com/asielh1n1/ocelot-admin/releases)
 2. Extract the ZIP file
 3. Run the gateway:
 
