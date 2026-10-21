@@ -31,9 +31,6 @@ Microsoft.AspNetCore.App 10.0.x [...]
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-<Tabs>
-<TabItem value="windows" label="Windows" default>
-
 ```bash
 cd OcelotAdmin
 dotnet ApiGateway.dll
