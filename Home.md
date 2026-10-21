@@ -67,7 +67,7 @@ dotnet ApiGateway.dll
 Pull the official image from Docker Hub (no .NET runtime installation needed):
 
 ```bash
-docker pull asielhv/ocelot-admin
+docker pull ghcr.io/asielh1n1/ocelot-admin:latest
 docker run -p 4000:4000 asielhv/ocelot-admin
 ```
 
