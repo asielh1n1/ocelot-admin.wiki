@@ -5,26 +5,9 @@ GHCR image. Written for first-time installers.
 
 ---
 
-## Contents
 
-1. [What you are installing](#1-what-you-are-installing)
-2. [Prerequisites](#2-prerequisites)
-3. [Pull the image](#3-pull-the-image)
-4. [Quick start](#4-quick-start)
-5. [First run: creating the admin account](#5-first-run-creating-the-admin-account)
-6. [Files inside the container](#6-files-inside-the-container)
-7. [Environment variables reference](#7-environment-variables-reference)
-8. [Authentication providers](#8-authentication-providers)
-9. [Plugins](#9-plugins)
-10. [Docker Compose explained](#10-docker-compose-explained)
-11. [Persistence and backups](#11-persistence-and-backups)
-12. [Day-to-day operations](#12-day-to-day-operations)
-13. [Troubleshooting](#13-troubleshooting)
-14. [Production checklist](#14-production-checklist)
 
----
-
-## 1. What you are installing
+## What you are installing
 
 A single Linux container running:
 
@@ -45,23 +28,14 @@ No external database, message broker or cache is required.
 ┌──────────────┐        :4000        ┌─────────────────────────────┐
 │   Browser    │ ──────────────────► │   Container ocelot-admin    │
 │   or client  │                     │                             │
-└──────────────┘                     │  Kestrel on :8080           │
-                                     │    ├── /health      public  │
-                                     │    ├── /admin       panel   │
-                                     │    ├── /admin-api   API     │
-                                     │    └── /*           routed  │
-                                     │                             │
-                                     │  /app/data/identity.db      │
-                                     │  /app/ocelot.json           │
-                                     │  /app/Plugins/*.dll         │
-                                     └─────────────┬───────────────┘
+└──────────────┘                     └─────────────┬───────────────┘
                                                    │
                                           Downstream services
 ```
 
 ---
 
-## 2. Prerequisites
+## Prerequisites
 
 | Requirement | Version | Check |
 |-------------|---------|-------|
@@ -77,12 +51,12 @@ standard x86 servers, Apple Silicon Macs and 64-bit Raspberry Pi boards alike.
 
 ---
 
-## 3. Pull the image
+## Pull the image
 
 The image is public. Pulling does not require authentication:
 
 ```bash
-docker pull ghcr.io/asielh1n1/ocelot-admin:1.0.0
+docker pull ghcr.io/asielh1n1/ocelot-admin:latest
 ```
 
 If you get `denied` or `unauthorized`, authenticate with a GitHub personal access
@@ -207,7 +181,7 @@ Now open <http://localhost:4000/admin> in a browser.
 
 ---
 
-## 5. First run: creating the admin account
+## First run: creating the admin account
 
 On the very first start the panel detects that no users exist and shows a **setup
 screen**. This is the only moment when you can create an account from the UI.
@@ -252,7 +226,7 @@ Session tokens are HMAC-SHA256 signed JWTs.
 
 ---
 
-## 6. Files inside the container
+## Files inside the container
 
 | Path | Contents | Survives restart | Survives recreation |
 |------|----------|------------------|---------------------|
@@ -289,13 +263,13 @@ To persist it, add a second volume and point the app at it:
 
 ---
 
-## 7. Environment variables reference
+## Environment variables reference
 
 ASP.NET Core reads configuration from environment variables using `__` (double
 underscore) as the section separator. `AppSetting__AdminApi__SigningKey` is the same key
 as `AppSetting:AdminApi:SigningKey` in `appsettings.json`.
 
-### 7.1 Admin panel — `AppSetting__AdminApi__*`
+### Admin panel — `AppSetting__AdminApi__*`
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
@@ -321,7 +295,7 @@ as `AppSetting:AdminApi:SigningKey` in `appsettings.json`.
 - Never hardcode it in `docker-compose.yml`. Use `.env` and add that file to
   `.gitignore`.
 
-### 7.2 CORS — `AppSetting__AllowedCorsOrigins__*`
+### CORS — `AppSetting__AllowedCorsOrigins__*`
 
 Allowed origins for cross-origin requests to the panel.
 
@@ -345,7 +319,7 @@ If you serve the panel from a different domain, you **must** declare it:
       AppSetting__AllowedCorsOrigins__0: "https://admin.example.com"
 ```
 
-### 7.3 Host binding
+### Host binding
 
 | Variable | Image default | Description |
 |----------|---------------|-------------|
@@ -356,7 +330,7 @@ If you serve the panel from a different domain, you **must** declare it:
 > `ASPNETCORE_URLS`. The published image does not include one, so the variable works.
 > If you add such a block, the variable is ignored and the app binds to that port.
 
-### 7.4 Database
+### Database
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -364,7 +338,7 @@ If you serve the panel from a different domain, you **must** declare it:
 
 The database is created and migrated automatically at startup. There is no manual step.
 
-### 7.5 Logging
+### Logging
 
 | Variable | Example | Description |
 |----------|---------|-------------|
@@ -375,7 +349,7 @@ The database is created and migrated automatically at startup. There is no manua
 
 Container output is structured JSON, ready for Loki, ELK or CloudWatch.
 
-### 7.6 Plugins — `PluginMetadata__*`
+### Plugins — `PluginMetadata__*`
 
 Each plugin reads its own subsection. The name must match the plugin's `Name`
 property, or its class name as a fallback.
@@ -398,7 +372,7 @@ This is equivalent to:
 
 ---
 
-## 8. Authentication providers
+## Authentication providers
 
 Ocelot requires that **every provider referenced by a route is registered**, otherwise
 the gateway refuses to start. The list lives in `AppSetting:AuthenticationProviders`.
@@ -481,7 +455,7 @@ With `CertificatePath`, mount the certificate into the container:
 
 ---
 
-## 9. Plugins
+## Plugins
 
 Plugins are `DelegatingHandler` implementations of `IPlugin` from the
 `ocelot-admin-plugin` package. They load **at startup**, so adding one requires a restart.
@@ -549,7 +523,7 @@ on the host, Docker creates it empty — that is not an error.
 
 ---
 
-## 10. Docker Compose explained
+## Docker Compose explained
 
 Line by line, for the compose file in [§4](#4-quick-start):
 
@@ -590,7 +564,7 @@ with the tests passing.
 
 ---
 
-## 11. Persistence and backups
+## Persistence and backups
 
 ### What to persist
 
@@ -635,7 +609,7 @@ docker compose up -d
 
 ---
 
-## 12. Day-to-day operations
+## Day-to-day operations
 
 ### Logs
 
@@ -760,24 +734,6 @@ docker exec ocelot-admin cat /app/appsettings.json
 docker exec ocelot-admin cat /app/ocelot.json
 docker exec ocelot-admin env | grep -E '^(AppSetting|PluginMetadata|ConnectionStrings)'
 ```
-
----
-
-## 14. Production checklist
-
-- [ ] Image tag pinned (`1.0.0`), not `latest`.
-- [ ] `ASPNETCORE_ENVIRONMENT=Production`.
-- [ ] `AppSetting__AdminApi__SigningKey` with 32+ characters **if you run more than one replica**.
-- [ ] The key lives in `.env`, and `.env` is listed in `.gitignore`.
-- [ ] `AppSetting__AllowedCorsOrigins__N` set to the real panel origins.
-- [ ] A persistent volume for `/app/data`.
-- [ ] A volume or bind mount for `ocelot.json` if routes are edited from the panel.
-- [ ] Automated backup of `identity.db`.
-- [ ] A reverse proxy providing TLS in front (the container serves plain HTTP).
-- [ ] Log rotation configured (included in the suggested compose file).
-- [ ] Healthcheck enabled and monitored.
-- [ ] Administrator account created, password stored in a password manager.
-- [ ] Initial registration verified as closed: `POST /admin-api/register` → `400`.
 
 ---
 
