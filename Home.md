@@ -68,7 +68,7 @@ Pull the official image from Docker Hub (no .NET runtime installation needed):
 
 ```bash
 docker pull ghcr.io/asielh1n1/ocelot-admin:latest
-docker run -p 4000:4000 asielh1n1/ocelot-admin
+docker run -p 4000:4000 ghcr.io/asielh1n1/ocelot-admin
 ```
 
 For advanced Docker configuration (volumes, TLS, environment variables), see the [Docker documentation](Docker).
