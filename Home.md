@@ -68,10 +68,10 @@ Pull the official image from Docker Hub (no .NET runtime installation needed):
 
 ```bash
 docker pull ghcr.io/asielh1n1/ocelot-admin:latest
-docker run -p 4000:4000 asielhv/ocelot-admin
+docker run -p 4000:4000 asielh1n1/ocelot-admin
 ```
 
-For advanced Docker configuration (volumes, TLS, environment variables), see the [Docker documentation](/docs/docker).
+For advanced Docker configuration (volumes, TLS, environment variables), see the [Docker documentation](Docker).
 
 ## First Steps
 
@@ -177,4 +177,4 @@ sudo systemctl start ocelot-admin
 - [Routes](Routes) -- Learn about routing options
 - [Authentication](Authentication) -- Set up JWT, OIDC, or certificate-based auth
 - [Admin Panel](Admin-Panel) -- Explore the visual management interface
-- [Docker](/docs/docker) -- Deploy with Docker
+- [Docker](Docker) -- Deploy with Docker
