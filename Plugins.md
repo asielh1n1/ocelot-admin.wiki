@@ -1,7 +1,28 @@
-# Creating a Plugin for Ocelot Admin
+# Building plugins for Ocelot Admin
 
 Complete guide to writing, configuring and shipping a gateway plugin, including the
 runtime **route metadata** feature added in `ocelot-admin-plugin`.
+
+---
+
+## Contents
+
+1. [What a plugin is](#1-what-a-plugin-is)
+2. [Prerequisites](#2-prerequisites)
+3. [Project setup](#3-project-setup)
+4. [Minimal plugin](#4-minimal-plugin)
+5. [Global vs route-specific plugins](#5-global-vs-route-specific-plugins)
+6. [Where a plugin runs in the pipeline](#6-where-a-plugin-runs-in-the-pipeline)
+7. [Startup configuration: `PluginMetadata`](#7-startup-configuration-pluginmetadata)
+8. [Per-request route metadata: `RouteMetadata`](#8-per-request-route-metadata-routemetadata)
+9. [`PluginMetadata` or `RouteMetadata`?](#9-pluginmetadata-or-routemetadata)
+10. [State shared between handler instances](#10-state-shared-between-handler-instances)
+11. [Building the plugin](#11-Building-the-plugin)
+12. [Deployment](#12-deployment)
+13. [Testing locally](#13-testing-locally)
+14. [Troubleshooting](#14-troubleshooting)
+
+---
 
 ## 1. What a plugin is
 
@@ -432,7 +453,88 @@ accessor, so no state is kept between requests.
 
 ---
 
-## 11. Deployment
+---
+
+## 11. Building the plugin
+
+The host loads a **DLL copied into `Plugins/`**; it never compiles anything for you. You
+build the plugin on your machine and ship only the resulting files.
+
+### 11.1 Standard build
+
+```bash
+dotnet build -c Release
+```
+
+Output:
+
+```
+MyGatewayPlugin/
+└── bin/
+    └── Release/
+        └── net10.0/
+            ├── MyGatewayPlugin.dll        ← this is what you copy
+            ├── MyGatewayPlugin.pdb        ← optional, only for stack traces
+            └── (your private dependencies)
+```
+
+### 11.2 Publish to a clean folder (recommended)
+
+`dotnet build` leaves the whole dependency graph in `bin/`; `dotnet publish` produces a
+folder containing exactly what the plugin needs at runtime, which makes it obvious which
+files belong in `Plugins/`.
+
+```bash
+dotnet publish -c Release -o ./dist
+```
+
+If your plugin has **no third-party dependencies**, `./dist` usually contains a single file:
+
+```
+dist/
+└── MyGatewayPlugin.dll
+```
+
+If it does have dependencies (a database driver, a JSON library, ...), copy the whole
+`dist/` folder contents **except** `ApiGateway.Contracts.dll`:
+
+```bash
+rm -f ./dist/ApiGateway.Contracts.dll
+```
+
+`ExcludeAssets="runtime"` + `Private="false"` from section 3 already prevent that file from
+being emitted; the `rm` is a safety net, for example after switching the reference from a
+`ProjectReference` to a `PackageReference`.
+
+### 11.3 Copy it into `Plugins/`
+
+Local run (`dotnet run` or the published binaries — the folder next to `ApiGateway.dll`):
+
+```powershell
+# Windows PowerShell
+New-Item -ItemType Directory -Force -Path .\bin\Release\net10.0\Plugins | Out-Null
+Copy-Item .\dist\MyGatewayPlugin.dll .\bin\Release\net10.0\Plugins\
+```
+
+```bash
+# Linux / macOS
+mkdir -p bin/Release/net10.0/Plugins
+cp dist/MyGatewayPlugin.dll bin/Release/net10.0/Plugins/
+```
+
+Docker Compose — the `Plugins/` folder next to `docker-compose.yml` is mounted at
+`/app/Plugins`:
+
+```bash
+mkdir -p Plugins
+cp dist/MyGatewayPlugin.dll Plugins/
+docker compose restart gateway
+```
+
+No image rebuild is needed: the folder is mounted, so a restart is enough for the host to
+scan it again.
+
+## 12. Deployment
 
 ```
 <gateway directory>/
@@ -463,7 +565,7 @@ services:
 
 ---
 
-## 12. Testing locally
+## 13. Testing locally
 
 1. Build the plugin.
 2. Copy the DLL to `<gateway>/Plugins/`.
@@ -479,5 +581,19 @@ A complete, compiling example lives in `samples/SamplePlugin`:
 - `SampleHeaderPlugin` — global handler; shows startup metadata and reading
   `RouteMetadataAccessor.Current`.
 - `ShortCircuitPlugin` — route-specific handler; returns `503` without calling downstream.
+
+---
+
+## 14. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Plugin not listed in the admin panel | DLL not in `Plugins/`, or type does not derive from `DelegatingHandler`/`IPlugin` | Check the logs for `Loaded {Count} plugin(s)` |
+| Warning "plugins must not include the host contract" | `ApiGateway.Contracts.dll` was copied next to the plugin | Add `ExcludeAssets="runtime"` and `Private="false"` to the reference |
+| Warning "exposes Name/IsGlobal but does not implement IPlugin" | Plugin compiled against the legacy duck-typed contract | Recompile against `ocelot-admin-plugin` |
+| `RouteMetadataAccessor.Current` is `null` | Reading it outside a request (e.g. in `InitializeAsync`) | Read it only inside `SendAsync` |
+| Metadata is empty (`Count == 0`) | No `Metadata` on the route and none in `GlobalConfiguration` | Add metadata to the route or globally |
+| Route-specific plugin never runs | Class name not in `DelegatingHandlers` | Add the **class name** to the array |
+| Initialization data is `null` inside `SendAsync` | Stored in instance fields instead of `static` | Use static fields, see section 10 |
 
 ---
