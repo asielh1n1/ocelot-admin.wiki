@@ -1,84 +1,55 @@
 # Creating a Plugin for Ocelot Admin
 
-A complete guide for developers: from an empty project to a deployed plugin.
-
-**Contract package:** [`ocelot-admin-plugin`](https://www.nuget.org/packages/ocelot-admin-plugin/) on nuget.org
-
-Everything in this guide assumes you consume the contract **exclusively** through that
-NuGet package. There is no project reference to the gateway source tree and no manual DLL
-copying.
+Complete guide to writing, configuring and shipping a gateway plugin, including the
+runtime **route metadata** feature added in `ocelot-admin-plugin`.
 
 ## 1. What a plugin is
 
-A plugin is a .NET class library (`.dll`) that hooks into the gateway request pipeline.
+A plugin is a .NET class that:
 
-Technically, every plugin is:
+- derives from `System.Net.Http.DelegatingHandler`, so Ocelot can insert it into the
+  outgoing (downstream) HTTP pipeline, and
+- implements `ApiGateway.Contracts.IPlugin`, so the host can discover it, name it, and
+  decide whether it runs on every route or only on the routes that reference it.
 
-- A **`DelegatingHandler`** -- so Ocelot can insert it into the HTTP pipeline.
-- An **`IPlugin`** -- so the host can discover it and read its metadata.
+```csharp
+public sealed class MyPlugin : DelegatingHandler, IPlugin
+{
+    public string Name => "My plugin";     // shown in the admin panel, config key
+    public bool IsGlobal => true;          // run on every route
+}
+```
 
-The host discovers plugins at startup by scanning the `Plugins/` directory, loads them
-into the process, and registers them as Ocelot delegating handlers.
+Everything else (`InitializeAsync`, `ShutdownAsync`) has a default implementation, so a
+plugin that needs nothing more than "do something with the request" is three members long.
 
-**Plugins are isolated from the host.** A plugin cannot access the host's database, its
-`IServiceProvider`, its `IConfiguration`, or any host service. It receives only a small
-read-only configuration bag (`PluginMetadata`) and is responsible for creating everything
-it needs (connections, HTTP clients, caches) itself.
+The plugin assembly is copied into the host's `Plugins/` directory and loaded at startup.
+The host never injects its own services into a plugin: no `IServiceProvider`, no
+`DbContext`, no host configuration. A plugin is self-contained.
 
 ---
 
 ## 2. Prerequisites
 
-| Requirement | Notes |
-|---|---|
-| .NET SDK 10.0 | `dotnet --version` must report 10.x |
-| [`ocelot-admin-plugin`](https://www.nuget.org/packages/ocelot-admin-plugin/) NuGet package | The contract library, published on nuget.org |
-| Access to the host's `Plugins/` directory | To deploy |
-
-> **Plugin project reference:** always consume the contract through the NuGet package
-> [`ocelot-admin-plugin`](https://www.nuget.org/packages/ocelot-admin-plugin/).
-> Do not add a project reference to the gateway source tree, and do not copy
-> `ApiGateway.Contracts.dll` by hand.
+- .NET 10.0 SDK to build, .NET 10.0 runtime (or the published self-contained host) to run.
+- The contract package `ocelot-admin-plugin` **1.1.0 or later** for route metadata support.
 
 ---
 
-## 3. Creating the project
-
-### 3.1 Scaffold the project
+## 3. Project setup
 
 ```bash
-mkdir MyPlugin
-cd MyPlugin
-dotnet new classlib -n MyPlugin -f net10.0
-cd MyPlugin
-rm Class1.cs          # remove the default file
+dotnet new classlib -n MyGatewayPlugin -f net10.0
+cd MyGatewayPlugin
+dotnet add package ocelot-admin-plugin --version 1.1.0
 ```
 
-### 3.2 Add the contract package
+The reference **must not** copy the contract assembly into your output. The host already
+ships `ApiGateway.Contracts.dll`, and a second copy breaks type identity: the host would
+load your plugin and then fail (or silently skip it) because `IPlugin` in your assembly is
+not the same type as `IPlugin` in the host.
 
-The only supported way to obtain the contract is the published NuGet package:
-
-- Package page: <https://www.nuget.org/packages/ocelot-admin-plugin/>
-- Package ID: `ocelot-admin-plugin`
-
-```bash
-# Latest stable
-dotnet add package ocelot-admin-plugin
-
-# Or pin an exact version
-dotnet add package ocelot-admin-plugin --version 1.0.0
-```
-
-Check which versions are available:
-
-```bash
-dotnet package search ocelot-admin-plugin --source https://api.nuget.org/v3/index.json
-```
-
-### 3.3 Edit the `.csproj` -- **this step is mandatory**
-
-`dotnet add package` does **not** add the required attributes. Open `MyPlugin.csproj` and
-make it look exactly like this:
+`MyGatewayPlugin.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -87,10 +58,12 @@ make it look exactly like this:
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The host loads this assembly by path; the name is what appears in logs. -->
+    <AssemblyName>MyGatewayPlugin</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ocelot-admin-plugin" Version="1.0.0">
+    <PackageReference Include="ocelot-admin-plugin" Version="1.1.0">
       <ExcludeAssets>runtime</ExcludeAssets>
       <Private>false</Private>
     </PackageReference>
@@ -99,764 +72,412 @@ make it look exactly like this:
 </Project>
 ```
 
-### Why `ExcludeAssets` and `Private` are mandatory
-
-| Attribute | Effect | If missing |
-|---|---|---|
-| `ExcludeAssets="runtime"` | Does not copy `ApiGateway.Contracts.dll` to the output | The plugin ships its own copy of the contract |
-| `Private="false"` | Does not propagate the assembly to the host | Same problem |
-
-If the plugin ships its own copy, the host ends up with **two assemblies with the same
-name** loaded in the process. Types from different assembly instances are never equal, so
-`typeof(IPlugin).IsAssignableFrom(type)` returns `false` and the plugin is silently
-skipped.
-
-The result is easy to misread as "the plugin did not load": the DLL is present in
-`Plugins/`, yet nothing happens. Always verify the output directory in step
-[12.2](#122-verify-isolation----before-copying-anything).
-
-The host also defends against this: if it finds `ApiGateway.Contracts.dll` in `Plugins/`,
-it logs a warning and skips it.
-
-### 3.4 Confirm the reference resolves correctly
-
-```bash
-dotnet restore
-dotnet build
-```
-
-If `dotnet build` reports `The type or namespace name 'Contracts' does not exist in the
-namespace 'ApiGateway'`, the package was not restored. Confirm the package ID is
-`ocelot-admin-plugin` and that nuget.org is an enabled source:
-
-```bash
-dotnet nuget list source
-```
+> When developing inside this repository, use a `ProjectReference` to
+> `ApiGateway.Contracts\ApiGateway.Contracts.csproj` and set `Private="false"` so the DLL
+> is not copied into the plugin's output folder either.
 
 ---
 
-## 4. The `IPlugin` contract
-
-```csharp
-namespace ApiGateway.Contracts;
-
-public interface IPlugin
-{
-    string Name { get; }
-    bool IsGlobal { get; }
-
-    Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-        => Task.CompletedTask;
-
-    Task ShutdownAsync(CancellationToken cancellationToken)
-        => Task.CompletedTask;
-}
-```
-
-| Member | Required | Purpose |
-|---|---|---|
-| `Name` | **Yes** | Display name in the admin panel. Also the key used to locate the plugin's configuration section |
-| `IsGlobal` | **Yes** | `true` = runs on every route; `false` = only on routes that reference it |
-| `InitializeAsync` | No | One-time setup at startup. Default: no-op |
-| `ShutdownAsync` | No | Graceful teardown, called in reverse order. Default: no-op |
-
-`Name` and `IsGlobal` must be **properties** with a public getter. The host reads them to
-build its plugin registry.
-
----
-
-## 5. Your first plugin
-
-The simplest possible plugin -- no configuration, no initialization:
+## 4. Minimal plugin
 
 ```csharp
 using System.Net.Http;
 using ApiGateway.Contracts;
 
-namespace MyPlugin;
+namespace MyGatewayPlugin;
 
-public sealed class RequestIdPlugin : DelegatingHandler, IPlugin
+public sealed class TenantHeaderPlugin : DelegatingHandler, IPlugin
 {
-    public string Name => "Request ID";
+    public string Name => "Tenant Header";
     public bool IsGlobal => true;
 
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (!request.Headers.Contains("X-Request-Id"))
-            request.Headers.TryAddWithoutValidation("X-Request-Id", Guid.NewGuid().ToString("N"));
-
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        request.Headers.TryAddWithoutValidation("X-Gateway", "ocelot-admin");
+        return base.SendAsync(request, cancellationToken);
     }
 }
 ```
 
-That's a complete, working plugin. Nothing else is needed.
-
-### Rules inside `SendAsync`
-
-| Rule | Reason |
-|---|---|
-| Always call `base.SendAsync(...)` | Otherwise the request never reaches the downstream service (unless you intend to short-circuit) |
-| Use `ConfigureAwait(false)` | The pipeline does not need the original context |
-| Never block with `.Result` / `.Wait()` | Deadlocks under load |
-| Do not mutate `request` after calling `base` | It has already been sent |
-| Do not store per-request state in fields | Handler instances are shared across requests |
+That is enough: build the DLL, drop it in `Plugins/`, restart the gateway, and the plugin
+appears in the admin panel (`/admin` → Delegating handlers).
 
 ---
 
-## 6. Reading configuration with `PluginMetadata`
+## 5. Global vs route-specific plugins
 
-### 6.1 Where configuration lives
+`IsGlobal` decides **where** the handler is inserted:
 
-Configuration lives in a **top-level** section of `appsettings.json` named
-`PluginMetadata`, keyed by the plugin's `Name`:
+| `IsGlobal` | Behaviour | Route configuration |
+|---|---|---|
+| `true` | Runs for every request, before any route-specific handler | nothing to do |
+| `false` | Runs only on routes that reference it by **class name** | `"DelegatingHandlers": [ "MyHandler" ]` |
+
+Route-specific plugin (`ocelot.json` → `Routes[]`):
+
+```json
+{
+  "UpstreamPathTemplate": "/orders/{id}",
+  "DownstreamPathTemplate": "/api/orders/{id}",
+  "DelegatingHandlers": [ "TenantHeaderPlugin" ]
+}
+```
+
+The name in `DelegatingHandlers` is the **class name**, not `IPlugin.Name`.
+
+Execution order inside one route:
+
+1. Global handlers, in the order they were loaded from `Plugins/`.
+2. Route handlers, in the order they appear in `DelegatingHandlers`.
+3. Ocelot's own tracing handler (if `HttpHandlerOptions.UseTracing` is on).
+4. Ocelot's QoS/circuit-breaker handler (if the route uses `QoSOptions`).
+5. The real `HttpClientHandler`, which sends the request downstream.
+
+The **first** handler of that list is the outermost one (closest to the gateway), the
+last one is closest to the network.
+
+---
+
+## 6. Where a plugin runs in the pipeline
+
+Ocelot's pipeline (abridged, in execution order):
+
+| # | Middleware | Notes |
+|---|---|---|
+| 1 | `ConfigurationMiddleware` | loads the current Ocelot configuration |
+| 2 | `ExceptionHandlerMiddleware` | global error handling |
+| 3 | `PreErrorResponderMiddleware` | user hook |
+| 4 | `ResponderMiddleware` | writes the response back to the client |
+| 5 | `DownstreamRouteFinderMiddleware` | **matches the route and stores it in `HttpContext.Items`** |
+| 6 | `MultiplexingMiddleware` | aggregates |
+| 7 | `SecurityMiddleware` | IP allow/deny lists |
+| 8 | `HttpHeadersTransformationMiddleware` | `AddHeadersToRequest` / find-and-replace |
+| 9 | `DownstreamRequestInitialiserMiddleware` | builds the downstream `HttpRequestMessage` |
+| 10 | `RateLimitingMiddleware` | |
+| 11 | `RequestIdMiddleware` | |
+| 12 | `PreAuthenticationMiddleware` | user hook — **the host publishes route metadata here** |
+| 13 | `AuthenticationMiddleware` | |
+| ... | | |
+| 22 | `HttpRequesterMiddleware` | **your `DelegatingHandler.SendAsync` runs here** |
+
+Two consequences worth remembering:
+
+- By the time a plugin handler runs, the route metadata is already available.
+- Everything the plugin adds to `HttpRequestMessage.Headers` **is sent downstream**. Use
+  `RouteMetadataAccessor` instead of inventing private headers (see section 8).
+
+---
+
+## 7. Startup configuration: `PluginMetadata`
+
+`PluginMetadata` is read **once at startup** from the `PluginMetadata:<plugin name>`
+section of `appsettings.json` (the class name works as a fallback key). It is meant for
+settings that do not change per request: connection strings, credentials, table names,
+feature switches.
 
 ```json
 {
   "PluginMetadata": {
-    "Request ID": {
-      "HeaderName": "X-Request-Id",
-      "OverwriteExisting": "false"
+    "PostgreSQL Cache": {
+      "ConnectionString": "Host=pg;Database=cache;Username=gw;Password=***",
+      "TableName": "gateway_cache",
+      "AutoMigrate": "true",
+      "TtlSeconds": "60"
     }
   }
 }
 ```
 
-> **Note:** `PluginMetadata` is a **root** section, not nested inside `AppSetting`.
-> If you nest it, the plugin will receive an empty configuration bag.
-
-The host also accepts the **class name** as a fallback key, for when the display name
-contains characters that are inconvenient in configuration:
-
-```json
-"PluginMetadata": {
-  "RequestIdPlugin": { "HeaderName": "X-Request-Id" }
-}
-```
-
-### 6.2 Environment variables
-
-In containers, map the hierarchy with a double underscore. Spaces in key names are
-allowed:
+In containers, never commit secrets — use environment variables:
 
 ```bash
-PluginMetadata__Request_ID__HeaderName=X-Request-Id
-PluginMetadata__Request_ID__OverwriteExisting=false
+PluginMetadata__PostgreSQL_Cache__ConnectionString="Host=pg;Database=cache;Username=gw;Password=***"
 ```
 
-Prefer this over committing secrets to `appsettings.json`.
+### API
 
-### 6.3 The `PluginMetadata` API
-
-| Member | Returns | Use for |
-|---|---|---|
-| `PluginName` | `string` | Log prefixes, error messages |
-| `Values` | `IReadOnlyDictionary<string, string?>` | Raw access |
-| `Keys` | `IEnumerable<string>` | Diagnostics |
-| `Get(key)` | `string?` | Optional values |
-| `GetRequired(key)` | `string?` -- `null` if missing **or empty** | Mandatory values |
-| `GetOrDefault(key, fallback)` | `string` | Values with a sensible default |
-| `GetBool(key, fallback)` | `bool` | Flags |
-| `GetInt(key, fallback)` | `int` | Numbers |
-| `Has(key)` | `bool` | Check presence without reading |
-
-Lookup is **case-insensitive**.
-
-### 6.4 Validate mandatory configuration
-
-```csharp
-public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-{
-    var headerName = metadata.GetRequired("HeaderName")
-        ?? throw new InvalidOperationException(
-            $"'{metadata.PluginName}' requires 'PluginMetadata:{metadata.PluginName}:HeaderName'. " +
-            $"Received keys: [{string.Join(", ", metadata.Keys)}]");
-
-    _headerName = headerName;
-    return Task.CompletedTask;
-}
-```
-
-The `metadata.Keys` part is worth copying: when the section is missing it tells you
-*"Received keys: []"* instead of failing with an opaque null.
-
----
-
-## 7. The two-instance problem (**important**)
-
-This is the single most common source of bugs. Read it carefully.
-
-### What happens
-
-```
-1. Host scans Plugins/                    -> finds MyPlugin
-2. Host calls InitializeAsync             -> creates instance A
-3. A request arrives
-4. Ocelot resolves MyPlugin from DI       -> creates instance B
-5. SendAsync runs on instance B
-```
-
-**`InitializeAsync` runs on instance A. `SendAsync` runs on instance B.** They are
-different objects. State stored in instance fields during initialization is gone.
-
-Ocelot may create **several** instance-B objects (one per route, plus pooling), and it
-never calls `InitializeAsync` on any of them.
-
-### The fix: store shared state in `static` fields
-
-```csharp
-public sealed class RequestIdPlugin : DelegatingHandler, IPlugin
-{
-    // static: shared by every instance Ocelot creates
-    private static string _headerName = "X-Request-Id";
-    private static bool _overwrite;
-
-    public string Name => "Request ID";
-    public bool IsGlobal => true;
-
-    public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-    {
-        _headerName = metadata.GetOrDefault("HeaderName", _headerName);
-        _overwrite = metadata.GetBool("OverwriteExisting", false);
-        return Task.CompletedTask;
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        // _headerName here comes from configuration, despite being another instance
-        if (_overwrite || !request.Headers.Contains(_headerName))
-            request.Headers.TryAddWithoutValidation(_headerName, Guid.NewGuid().ToString("N"));
-
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-    }
-}
-```
-
-### Quick reference
-
-| State | Where to store |
+| Member | Description |
 |---|---|
-| Configuration values | `static` field |
-| Shared connection pool / data source | `static` field (encapsulated, see 8.3) |
-| Per-request data | **Parameter or local variable only** |
-| Request counters | `static` with `Interlocked` |
+| `PluginName` | Name of the plugin these values belong to |
+| `Values` | Raw read-only dictionary |
+| `Get(key)` | Value or `null` |
+| `GetRequired(key)` | Value, or `null` when missing/empty (for mandatory settings) |
+| `GetOrDefault(key, fallback)` | Value or fallback |
+| `GetBool(key, fallback)` | Parsed boolean |
+| `GetInt(key, fallback)` | Parsed integer (invariant culture) |
+| `Has(key)` | `true` when the key has a non-empty value |
+| `Keys` | All configured keys |
 
-> Instance fields are safe **only** if you never write them in `InitializeAsync`.
-
----
-
-## 8. Initialization patterns
-
-### 8.1 No initialization (most plugins)
-
-Omit `InitializeAsync` entirely when there is nothing to set up.
+### Example
 
 ```csharp
-public sealed class AddServerHeaderPlugin : DelegatingHandler, IPlugin
-{
-    public string Name => "Server Header";
-    public bool IsGlobal => true;
-
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        response.Headers.TryAddWithoutValidation("X-Gateway", "ocelot-admin");
-        return response;
-    }
-}
-```
-
-### 8.2 Configuration only (recommended default)
-
-Read and validate values at startup, so a typo fails immediately instead of on the first
-request:
-
-```csharp
-public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-{
-    _headerName = metadata.GetRequired("HeaderName")
-        ?? throw new InvalidOperationException("HeaderName is required.");
-    return Task.CompletedTask;
-}
-```
-
-### 8.3 Configuration + external resource
-
-For a database, a Redis connection, or anything expensive: separate *"read configuration"*
-from *"open the connection"*.
-
-```csharp
-public sealed class PostgresCachePlugin : DelegatingHandler, IPlugin
+public sealed class CachePlugin : DelegatingHandler, IPlugin
 {
     public string Name => "PostgreSQL Cache";
     public bool IsGlobal => true;
 
-    private static readonly CacheRuntime Runtime = new();
+    // Request handlers are created by Ocelot, not by the host: keep startup state static.
+    private static string? _connectionString;
+    private static int _ttlSeconds = 60;
 
     public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-        => Runtime.ConfigureAsync(metadata, cancellationToken);
-
-    public Task ShutdownAsync(CancellationToken cancellationToken)
-        => Runtime.ShutdownAsync(cancellationToken);
-
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request, CancellationToken cancellationToken)
-        => Runtime.SendAsync(request, cancellationToken);
-}
-
-internal sealed class CacheRuntime
-{
-    private readonly SemaphoreSlim _lock = new(1, 1);
-    private string? _connectionString;
-    private NpgsqlDataSource? _dataSource;
-
-    public async Task ConfigureAsync(PluginMetadata metadata, CancellationToken ct)
     {
         _connectionString = metadata.GetRequired("ConnectionString")
             ?? throw new InvalidOperationException(
-                $"'{metadata.PluginName}' requires 'ConnectionString'.");
+                $"'{metadata.PluginName}' requires 'PluginMetadata:{metadata.PluginName}:ConnectionString'.");
+
+        _ttlSeconds = metadata.GetInt("TtlSeconds", 60);
+        return Task.CompletedTask;
     }
-
-    private async Task<NpgsqlDataSource> GetDataSourceAsync(CancellationToken ct)
-    {
-        if (_dataSource != null) return _dataSource;
-
-        await _lock.WaitAsync(ct);
-        try
-        {
-            if (_dataSource != null) return _dataSource;
-
-            var ds = NpgsqlDataSource.Create(_connectionString!);
-            await using var cmd = ds.CreateCommand("""
-                CREATE TABLE IF NOT EXISTS gateway_cache (
-                    key        text PRIMARY KEY,
-                    value      bytea,
-                    expires_at timestamptz
-                );
-                """);
-            await cmd.ExecuteNonQueryAsync(ct);
-            _dataSource = ds;
-            return ds;
-        }
-        finally { _lock.Release(); }
-    }
-
-    public async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request, CancellationToken ct)
-    {
-        var ds = await GetDataSourceAsync(ct);
-        // ... cache logic ...
-        return await new HttpClient().SendAsync(request, ct);
-    }
-
-    public async Task ShutdownAsync(CancellationToken ct)
-    {
-        if (_dataSource != null) await _dataSource.DisposeAsync();
-        _dataSource = null;
-    }
-}
-```
-
-**Why split it?** Configuration errors fail at startup (fast feedback), while a database
-that is temporarily down does not prevent the gateway from serving other routes.
-
-> **Caution with `Lazy<Task<T>>`:** it caches the exception permanently. If the first
-> connection attempt fails, every later request fails too until the process restarts.
-> The pattern above retries naturally because `_dataSource` stays `null` on failure.
-
-### 8.4 Initialization order and failure
-
-- `InitializeAsync` runs **after** the host database is migrated and **before** the
-  first request.
-- Plugins initialize in **discovery order**; `ShutdownAsync` runs in **reverse** order.
-- **Throwing from `InitializeAsync` aborts application startup.** This is deliberate: a
-  plugin that cannot initialize would otherwise fail on every single request.
-
-If your plugin is genuinely optional, catch inside and log instead:
-
-```csharp
-public async Task InitializeAsync(PluginMetadata metadata, CancellationToken ct)
-{
-    try { await ConnectAsync(metadata, ct); }
-    catch (Exception ex)
-    {
-        _disabled = true;
-        Console.Error.WriteLine($"[{metadata.PluginName}] disabled: {ex.Message}");
-    }
-}
-```
-
----
-
-## 9. Global vs. per-route plugins
-
-### `IsGlobal => true`
-
-Runs on **every** route. Use for cross-cutting concerns:
-
-- Correlation IDs
-- Request/response logging
-- Authentication enrichment
-- Response headers
-
-### `IsGlobal => false`
-
-Runs **only** on routes that list it in their `DelegatingHandlers` array:
-
-```json
-{
-  "UpstreamPathTemplate": "/api/orders",
-  "DelegatingHandlers": ["OrderCacheHandler"]
-}
-```
-
-Note the value is the **class name**, not the display name.
-
-Use for route-specific behavior:
-
-- Caching for one expensive endpoint
-- Payload transformation for a specific API
-- Maintenance-mode blocking of a subset of routes
-
----
-
-## 10. Short-circuiting a request
-
-To answer without calling the downstream service, skip `base.SendAsync`:
-
-```csharp
-public sealed class MaintenancePlugin : DelegatingHandler, IPlugin
-{
-    public string Name => "Maintenance Mode";
-    public bool IsGlobal => false;
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-        {
-            Content = new StringContent(
-                """{"status":"error","message":"Temporarily unavailable"}""",
-                Encoding.UTF8,
-                "application/json"),
-            RequestMessage = request
-        };
-
-        return Task.FromResult(response);   // no base.SendAsync call
+        // Use _connectionString / _ttlSeconds here.
+        return base.SendAsync(request, cancellationToken);
     }
 }
 ```
 
-Set `RequestMessage = request` so the response is correlated correctly.
+Throwing from `InitializeAsync` disables that plugin and logs the error; the gateway keeps
+serving so the admin panel stays reachable.
 
 ---
 
-## 11. Error handling
+## 8. Per-request route metadata: `RouteMetadata`
 
-### Exceptions thrown in `SendAsync`
+Ocelot lets every route declare an arbitrary JSON dictionary:
 
-They propagate up to Ocelot, which converts them into a `500` response. That is usually
-what you want. To customize the response instead:
+```json
+{
+  "GlobalConfiguration": {
+    "Metadata": {
+      "region": "eu",
+      "cache.enabled": "true"
+    }
+  },
+  "Routes": [
+    {
+      "UpstreamPathTemplate": "/api/orders",
+      "DownstreamPathTemplate": "/api/orders",
+      "Metadata": {
+        "region": "us",
+        "cache.ttl": "30"
+      }
+    }
+  ]
+}
+```
+
+Ocelot **merges** `GlobalConfiguration:Metadata` with the route `Metadata` when the
+configuration is loaded, and the **route wins**. For `/api/orders` a plugin sees:
+
+| Key | Value | Origin |
+|---|---|---|
+| `region` | `us` | route overrides global |
+| `cache.enabled` | `true` | global |
+| `cache.ttl` | `30` | route |
+
+### How the plugin reads it
+
+The host publishes the merged metadata before any delegating handler runs, through an
+`AsyncLocal` scope (`RouteMetadataAccessor`). A plugin simply reads it:
 
 ```csharp
-protected override async Task<HttpResponseMessage> SendAsync(
-    HttpRequestMessage request, CancellationToken cancellationToken)
+using System.Net.Http;
+using ApiGateway.Contracts;
+
+namespace MyGatewayPlugin;
+
+public sealed class CachePlugin : DelegatingHandler, IPlugin
 {
-    try
+    public string Name => "Route Cache";
+    public bool IsGlobal => true;
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        var metadata = RouteMetadataAccessor.Current;
+
+        if (metadata?.GetBool("cache.enabled") == true)
+        {
+            var ttl = metadata.GetInt("cache.ttl", 60);
+            var region = metadata.GetOrDefault("region", "unknown");
+
+            // ... use ttl / region (cache key, header, telemetry, ...)
+        }
+
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
-    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-    {
-        throw;   // client disconnected: do not swallow
-    }
-    catch (Exception ex)
-    {
-        return new HttpResponseMessage(HttpStatusCode.BadGateway)
-        {
-            Content = new StringContent(
-                $$"""{"status":"error","message":"{{ex.GetType().Name}}"}""",
-                Encoding.UTF8, "application/json"),
-            RequestMessage = request
-        };
-    }
 }
 ```
 
-### Logging
+No headers are involved, so **nothing extra reaches the downstream service** and there is
+no cleanup step. Rejected requests, short-circuited requests and cached responses behave
+exactly as before.
 
-The contract does **not** expose the host's `ILogger` -- that would couple plugins to
-`Microsoft.Extensions.Logging`. Use `Console.Error.WriteLine` with the plugin name as a
-prefix, or route logs through the standard output stream that the host already collects:
+### API
 
-```csharp
-Console.Error.WriteLine($"[{Name}] upstream returned {response.StatusCode}");
-```
+| Member | Description |
+|---|---|
+| `UpstreamPath` | Upstream path of the current request (for logs/telemetry) |
+| `Values` | Read-only dictionary of the merged metadata |
+| `Count` | Number of keys; `0` when the route has no metadata |
+| `Get(key)` | Value or `null` |
+| `GetOrDefault(key, fallback)` | Value or fallback |
+| `GetBool(key, fallback)` | Parsed boolean |
+| `GetInt(key, fallback)` | Parsed integer (invariant culture) |
+| `Has(key)` | `true` when the key has a non-empty value |
 
-Never log secrets, tokens, or full request bodies.
+`RouteMetadataAccessor.Current` is `null` only when the call happens outside a gateway
+request. Inside `SendAsync` it is always set: a route without `Metadata` produces an
+instance with `Count == 0`.
 
----
+### Rules
 
-## 12. Deploying the plugin
+- **Do not mutate** `Values`. Ocelot caches one `DownstreamRoute` (and therefore one
+  metadata dictionary) per route, shared by every request. `RouteMetadata` copies the
+  dictionary, but treat it as immutable anyway.
+- **Do not capture** `Current` in fire-and-forget work (`Task.Run`, timers, static caches):
+  copy the values you need while you are inside the request.
+- **Do not copy the metadata into headers** unless you really want the downstream service
+  to receive it. If a third-party handler needs it on the `HttpRequestMessage`, put it in
+  `request.Options`, which is never serialized.
+- Metadata values are **strings**. Parse them with `GetBool`/`GetInt`, or deserialize JSON
+  manually if you need a complex object.
 
-### 12.1 Build
-
-```bash
-dotnet build -c Release
-```
-
-### 12.2 Verify isolation -- **before copying anything**
-
-```bash
-# Linux / macOS
-ls bin/Release/net10.0/*.dll
-
-# PowerShell
-Get-ChildItem bin/Release/net10.0/*.dll | Select-Object -ExpandProperty Name
-```
-
-Expected output:
-```
-MyPlugin.dll
-```
-
-If `ApiGateway.Contracts.dll` appears, your `.csproj` is missing
-`ExcludeAssets`/`Private`. **Fix it before deploying.**
-
-### 12.3 Copy to the host
-
-```bash
-cp bin/Release/net10.0/MyPlugin.dll /path/to/gateway/Plugins/
-```
-
-Copy any dependency DLLs your plugin needs (for example `Npgsql.dll`), but **never** the
-contract assembly or the host assembly.
-
-The contract (`ApiGateway.Contracts.dll`) is already present in the host because the
-gateway itself references it. That is exactly why the NuGet reference must carry
-`ExcludeAssets="runtime"` and `Private="false"`: the plugin must reuse the host's copy,
-never bring its own.
-
-### 12.4 Configure
-
-Add your section to the host's `appsettings.json`, or set environment variables:
+### Full example: per-route behaviour switch
 
 ```json
 {
-  "PluginMetadata": {
-    "Request ID": {
-      "HeaderName": "X-Request-Id"
+  "Routes": [
+    {
+      "UpstreamPathTemplate": "/api/reports/{everything}",
+      "DownstreamPathTemplate": "/reports/{everything}",
+      "Metadata": {
+        "timeout.ms": "15000",
+        "audit.enabled": "true"
+      }
     }
-  }
+  ]
 }
 ```
 
-### 12.5 Restart the host
-
-Plugins are loaded **only at startup**. Copying a DLL while the process runs has no
-effect.
-
----
-
-## 13. Verifying it works
-
-### 13.1 Check the logs
-
-With `"ApiGateway": "Information"` the host logs:
-
-```
-Loaded plugin Request ID (RequestIdPlugin) v1.0.0.0, global: True
-Plugin Request ID ready in 3 ms
-Loaded 1 plugin(s) from /app/Plugins
-```
-
-If you see `does not implement IPlugin` or `Plugin ... was skipped`, go to section 14.
-
-### 13.2 Check the admin panel
-
-The plugin appears in the admin UI's handler selector (endpoint editor -> *Delegating
-Handlers*). This confirms `Name` is being read correctly.
-
-### 13.3 Check at runtime
-
-```bash
-curl -i http://localhost:4000/api
-```
-
-To make the effect visible on the response, add a response header in `SendAsync`:
-
 ```csharp
-response.Headers.TryAddWithoutValidation("X-MyPlugin-Ran", "true");
+public sealed class AuditPlugin : DelegatingHandler, IPlugin
+{
+    public string Name => "Audit";
+    public bool IsGlobal => true;
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var metadata = RouteMetadataAccessor.Current;
+        if (metadata?.GetBool("audit.enabled") != true)
+            return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        stopwatch.Stop();
+
+        // Log method + route + status + elapsed; the audit header never leaves the gateway.
+        return response;
+    }
+}
 ```
 
 ---
 
-## 14. Troubleshooting
+## 9. `PluginMetadata` or `RouteMetadata`?
 
-| Symptom | Cause | Fix |
+Both are still used, for different things. Keep them separate:
+
+| | `PluginMetadata` | `RouteMetadata` |
 |---|---|---|
-| `/Plugins` empty in logs, no plugin messages | `Plugins/` directory does not exist or is empty | Create it and copy the DLL |
-| `does not implement IPlugin` | Compiled against the old contract (duck typing) | Recompile referencing the `ocelot-admin-plugin` NuGet package |
-| `Skipping ApiGateway.Contracts.dll` | The plugin shipped its own copy | Add `ExcludeAssets="runtime"` and `Private="false"` to the `PackageReference` |
-| `Package ocelot-admin-plugin is not found` | nuget.org not enabled or version does not exist | `dotnet nuget list source`; check <https://www.nuget.org/packages/ocelot-admin-plugin/> |
-| `The type or namespace name 'Contracts' does not exist` | Package not restored | `dotnet restore`, then rebuild |
-| Plugin loaded but `SendAsync` never runs | `IsGlobal = false` and no route references it | Set `IsGlobal => true`, or add the class name to `DelegatingHandlers` |
-| Configuration values are empty | Section not found or nested under `AppSetting` | Move `PluginMetadata` to the **root** of `appsettings.json` |
-| Configuration works once, then is lost | `InitializeAsync` wrote instance fields | Use `static` fields (section 7) |
-| `InitializeAsync` never called | Not overridden, or the DLL is stale | Rebuild and restart the host |
-| `FileNotFoundException: ApiGateway.Contracts` | `Private=false` not applied | Fix the `.csproj` |
-| Startup aborts with your exception | `InitializeAsync` threw -- by design | Validate the message; catch it if the plugin is optional |
-| Works locally, fails in Docker | Path case sensitivity or missing env vars | Check `PluginMetadata__...` names and `Plugins/` inside the image |
-| Random `InvalidOperationException` on parallel requests | Shared mutable state without locking | Guard `static` state with `SemaphoreSlim` or `Interlocked` |
+| Source | `appsettings.json` → `PluginMetadata:<plugin name>` | `ocelot.json` → route `Metadata` + `GlobalConfiguration:Metadata` |
+| When | Once, at startup | On every request |
+| Scope | The plugin, for the whole process | The matched route |
+| Typical content | Connection strings, credentials, table names, defaults | Feature flags, TTLs, tenant/region, per-endpoint tuning |
+| Who edits it | Operator, in `appsettings` / env vars | Operator, in the admin panel or `ocelot.json` |
+| Change requires restart | Yes | Only an Ocelot configuration reload |
+| Access | `InitializeAsync(PluginMetadata metadata, ...)` | `RouteMetadataAccessor.Current` |
 
-### Enable verbose plugin logs
-
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "ApiGateway.Util.PluginService": "Debug"
-    }
-  }
-}
-```
-
-`Debug` adds messages for plugins that do not require initialization and for missing
-configuration sections.
+A plugin commonly needs both: `PluginMetadata` for "where is my database", and
+`RouteMetadata` for "should this particular endpoint be cached, and for how long".
 
 ---
 
-## 15. Complete reference example
+## 10. State shared between handler instances
 
-A plugin with configuration, validation, static state and response mutation:
+`InitializeAsync` is called on a **dedicated startup instance**. Ocelot creates its own
+transient handler instances to serve requests (it resolves them from the DI container), so
+anything you store in instance fields during initialization is invisible to the request
+handlers.
 
-```csharp
-using System.Net.Http;
-using ApiGateway.Contracts;
-
-namespace MyCompany.Plugins;
-
-/// <summary>
-/// Adds a configurable header to the request and echoes it on the response.
-/// </summary>
-public sealed class RequestTagPlugin : DelegatingHandler, IPlugin
-{
-    // Static: shared across every handler instance Ocelot creates.
-    private static string _headerName = "X-Request-Tag";
-    private static string _tag = "gateway";
-    private static bool _overwrite;
-
-    public string Name => "Request Tag";
-    public bool IsGlobal => true;
-
-    public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-    {
-        _headerName = metadata.GetOrDefault("HeaderName", _headerName);
-        _tag = metadata.GetRequired("Tag")
-            ?? throw new InvalidOperationException(
-                $"'{metadata.PluginName}' requires 'PluginMetadata:{metadata.PluginName}:Tag'. " +
-                $"Received keys: [{string.Join(", ", metadata.Keys)}]");
-        _overwrite = metadata.GetBool("OverwriteExisting");
-
-        return Task.CompletedTask;
-    }
-
-    public Task ShutdownAsync(CancellationToken cancellationToken)
-    {
-        // Nothing to release.
-        return Task.CompletedTask;
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        if (_overwrite || !request.Headers.Contains(_headerName))
-            request.Headers.TryAddWithoutValidation(_headerName, _tag);
-
-        var response = await base.SendAsync(request, cancellationToken)
-            .ConfigureAwait(false);
-
-        response.Headers.TryAddWithoutValidation(
-            "X-Request-Tag-Applied",
-            $"{_headerName}={_tag}");
-
-        return response;
-    }
-}
-```
-
-Configuration:
-
-```json
-{
-  "PluginMetadata": {
-    "Request Tag": {
-      "HeaderName": "X-Request-Tag",
-      "Tag": "production",
-      "OverwriteExisting": "false"
-    }
-  }
-}
-```
-
-## Appendix A: quick template
+Use `static` fields, a `static readonly Lazy<T>`, or a static singleton helper:
 
 ```csharp
-using System.Net.Http;
-using ApiGateway.Contracts;
+private static HttpClient? _client;
 
-namespace MyCompany.Plugins;
-
-public sealed class MyPlugin : DelegatingHandler, IPlugin
+public Task InitializeAsync(PluginMetadata metadata, CancellationToken ct)
 {
-    private static string _setting = "default";
-
-    public string Name => "My Plugin";
-    public bool IsGlobal => true;
-
-    public Task InitializeAsync(PluginMetadata metadata, CancellationToken cancellationToken)
-    {
-        _setting = metadata.GetOrDefault("Setting", _setting);
-        return Task.CompletedTask;
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        // before the downstream call
-        var response = await base.SendAsync(request, cancellationToken)
-            .ConfigureAwait(false);
-        // after the downstream call
-        return response;
-    }
+    _client = new HttpClient { BaseAddress = new Uri(metadata.GetRequired("BaseUrl")!) };
+    return Task.CompletedTask;
 }
 ```
 
-```xml
-<!-- MyPlugin.csproj
-     Contract source: https://www.nuget.org/packages/ocelot-admin-plugin/ -->
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="ocelot-admin-plugin" Version="1.0.0">
-      <ExcludeAssets>runtime</ExcludeAssets>
-      <Private>false</Private>
-    </PackageReference>
-  </ItemGroup>
-</Project>
+Route metadata does **not** have this problem: it is read per request from the ambient
+accessor, so no state is kept between requests.
+
+---
+
+## 11. Deployment
+
+```
+<gateway directory>/
+├── ApiGateway.dll
+├── Plugins/
+│   ├── MyGatewayPlugin.dll          ← your plugin
+│   └── MyGatewayPlugin.deps.json    ← only if you have extra dependencies
+└── ...
+```
+
+Rules:
+
+- Copy **only your own assemblies** (plus their private dependencies) into `Plugins/`.
+- Never copy `ApiGateway.dll` or `ApiGateway.Contracts.dll` there — the host skips them
+  with a warning to protect type identity.
+- Restart the gateway (or use the container's restart policy). Plugins are loaded once at
+  startup; a plugin that fails to load is reported in the logs and in the admin panel.
+
+In Docker, mount the folder:
+
+```yaml
+services:
+  gateway:
+    image: ghcr.io/asielh1n1/ocelot-admin:latest
+    volumes:
+      - ./plugins:/app/Plugins:ro
 ```
 
 ---
 
+## 12. Testing locally
+
+1. Build the plugin.
+2. Copy the DLL to `<gateway>/Plugins/`.
+3. Start the gateway in `Development` (`dotnet run` from the repository root).
+4. Open `http://localhost:4000/admin`, log in, and check **Delegating handlers** — the
+   plugin must be listed there together with its global/route scope.
+5. Edit the route in the admin panel and add `Metadata` (key/value) and, for
+   route-specific plugins, the class name in `DelegatingHandlers`.
+6. Send a request through the gateway and verify the behaviour.
+
+A complete, compiling example lives in `samples/SamplePlugin`:
+
+- `SampleHeaderPlugin` — global handler; shows startup metadata and reading
+  `RouteMetadataAccessor.Current`.
+- `ShortCircuitPlugin` — route-specific handler; returns `503` without calling downstream.
+
+---
