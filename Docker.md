@@ -794,19 +794,4 @@ docker run -d --name ocelot-admin -p 4000:8080 \
 The Dockerfile is multi-stage: it builds the frontend and the .NET project, then copies
 only the published output into a runtime image running as a non-root user.
 
----
 
-## Appendix C — Available image tags
-
-| Tag | Meaning |
-|-----|---------|
-| `1.0.0`, `1.0.1`, … | Immutable release builds. **Recommended.** |
-| `latest` | Most recent stable release. Moves without notice. |
-| `main` | Tip of the main branch. Unstable; for testing only. |
-
-List published tags with the GitHub CLI:
-
-```bash
-gh api /user/packages/container/ocelot-admin/versions \
-  --jq '.[].metadata.container.tags[]'
-```
