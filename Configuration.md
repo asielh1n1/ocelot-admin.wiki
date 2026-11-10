@@ -74,6 +74,9 @@ Configure allowed origins. Leave empty to allow all origins:
 | `AppName` | Display name shown in the admin panel |
 | `PrimaryColor` | Theme color for the admin panel UI |
 | `LogoUrl` | Custom logo URL for the admin panel |
+| `AllowPluginUpload` | Allows uploading plugins via the administration panel. |
+| `AllowedIps` | Security options that allow access to the administration panel only from configured IP addresses, subnets, or IP ranges. Example ["192.168.1.1", "192.168.1.1-192.168.1.250", "192.168.1.1-250", "192.168.1.0/255.255.255.0"]. |
+| `ForwardedHeaders` | Name of the HTTP header used to capture the IP address behind a proxy. |
 
 > [!NOTE]
 > The admin panel authenticates with a JWT issued by the backend. The signing key is
