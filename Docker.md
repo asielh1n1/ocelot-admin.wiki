@@ -278,6 +278,9 @@ as `AppSetting:AdminApi:SigningKey` in `appsettings.json`.
 | `AppSetting__AdminApi__AppName` | string | `Ocelot Admin` | Title shown in the panel and in the browser tab. |
 | `AppSetting__AdminApi__PrimaryColor` | CSS color | `#03a9f4` | Accent color, injected into the frontend when `index.html` is served. Accepts `#rgb`, `#rrggbb` or a CSS color name. |
 | `AppSetting__AdminApi__LogoUrl` | URL | `~/assets/logo.svg` | Panel logo. Relative path (`~/assets/...`) or absolute URL. |
+| `AppSetting__AdminApi__AllowPluginUpload` | `true` / `false`| `true` | Allows uploading plugins via the administration panel. |
+| `AppSetting__AdminApi__AllowedIps` | `array`| `empty` | Security options that allow access to the administration panel only from configured IP addresses, subnets, or IP ranges. |
+| `AppSetting__AdminApi__ForwardedHeaders` | string  | empty | HTTP header for capturing the IP address behind a proxy. |
 
 #### About `SigningKey`
 
